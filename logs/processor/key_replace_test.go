@@ -51,3 +51,26 @@ func TestApplyKeyReplaceRules(t *testing.T) {
 		t.Fatalf("runtime tags = %v, want [env:prod keep:yes]", tags)
 	}
 }
+
+func TestReplaceKeyKeepsSharedRulesIntact(t *testing.T) {
+	// Multiple pipelines can share a global rule slice with spare capacity.
+	global := make([]*logsconfig.ProcessingRule, 1, 2)
+	global[0] = &logsconfig.ProcessingRule{Type: logsconfig.ReplaceKey, Pattern: "^prefix_", ReplacePlaceholder: ""}
+	local := []*logsconfig.ProcessingRule{{Type: logsconfig.ReplaceKey, Pattern: "^field$", ReplacePlaceholder: "renamed"}}
+	for _, rules := range [][]*logsconfig.ProcessingRule{global, local} {
+		if err := logsconfig.CompileProcessingRules(rules); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := logsconfig.NewLogSource("app", &logsconfig.LogsConfig{ProcessingRules: local})
+	msg := message.NewMessageWithSource([]byte("line"), "", source, 0)
+	msg.ExtraFields = map[string]string{"prefix_field": "value"}
+	p := New(nil, nil, global, nil, nil)
+	p.applyKeyReplaceRules(msg)
+	if msg.ExtraFields["renamed"] != "value" {
+		t.Fatalf("expected global then local rename, got %v", msg.ExtraFields)
+	}
+	if global[:2][1] != nil {
+		t.Fatal("the source rule was written into the shared global rule array")
+	}
+}

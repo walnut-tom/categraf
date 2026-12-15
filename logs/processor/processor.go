@@ -37,6 +37,9 @@ type Processor struct {
 
 // New returns an initialized Processor.
 func New(inputChan, outputChan chan *message.Message, processingRules []*logsconfig.ProcessingRule, encoder Encoder, diagnosticMessageReceiver diagnostic.MessageReceiver) *Processor {
+	// Pipelines share the global rules. Appending per-source rules must
+	// allocate separate storage even if the caller left spare capacity.
+	processingRules = slices.Clip(processingRules)
 	return &Processor{
 		inputChan:                 inputChan,
 		outputChan:                outputChan,
